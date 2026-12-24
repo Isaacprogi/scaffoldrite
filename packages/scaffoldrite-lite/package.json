@@ -1,6 +1,6 @@
 {
   "name": "scaffoldrite-lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Generate your project structure from .scaffoldrite/structure.sr. Creates what is missing, never deletes.",
   "author": "Isaac Anasonye",
   "license": "MIT",

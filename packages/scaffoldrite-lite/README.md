@@ -4,6 +4,15 @@ Generate your project's folders and files from a single `structure.sr` file.
 
 It does one thing: it creates whatever in the structure is missing. It never deletes anything and never overwrites a file that already exists. After you edit the structure, run it again to pick up the changes.
 
+## First run
+
+If `.scaffoldrite/` does not exist yet, the first run creates it:
+
+- `.scaffoldignore`, filled with the paths projects usually ignore: `node_modules`, `.git`, build output (`dist`, `build`, `.next`, ...), caches, coverage, lock files, `.env` files (but not `.env.example`), logs, and editor/OS files.
+- `structure.sr`, describing your project as it is right now, minus anything the ignore file matches. In an empty folder it starts empty.
+
+Nothing else is created on that run. Edit `structure.sr` and run again to generate. If only one of the two files is missing, only that one is created.
+
 ## Setup
 
 ```
@@ -71,6 +80,7 @@ const { created, existing, ignored, conflicts } = generate({ cwd: process.cwd(),
 
 ## Rules
 
+- On first run, missing `.scaffoldrite/structure.sr` and `.scaffoldignore` are created (see above).
 - Folders and files that are missing get created. New files are empty.
 - Existing files and folders are left exactly as they are.
 - Nothing is ever deleted, including files that are not in the structure.

@@ -78,9 +78,50 @@ test("reports type conflicts without touching them", () => {
   assert.ok(fs.statSync(path.join(dir, "src")).isDirectory());
 });
 
-test("missing structure file throws", () => {
+test("first run creates .scaffoldrite with defaults and a snapshot of the project", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-lite-"));
-  assert.throws(() => generate({ cwd: dir }), /No structure file/);
+  fs.mkdirSync(path.join(dir, "src/empty"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src/app.ts"), "code");
+  fs.writeFileSync(path.join(dir, "package.json"), "{}");
+  fs.writeFileSync(path.join(dir, "package-lock.json"), "{}");
+  fs.writeFileSync(path.join(dir, ".env"), "SECRET=1");
+  fs.writeFileSync(path.join(dir, ".env.example"), "SECRET=");
+  fs.mkdirSync(path.join(dir, "node_modules/x"), { recursive: true });
+
+  const r = generate({ cwd: dir });
+
+  assert.deepEqual(r.initialized.sort(), [".scaffoldrite/.scaffoldignore", ".scaffoldrite/structure.sr"]);
+  assert.match(fs.readFileSync(path.join(dir, ".scaffoldrite/.scaffoldignore"), "utf8"), /node_modules\//);
+  assert.equal(
+    fs.readFileSync(path.join(dir, ".scaffoldrite/structure.sr"), "utf8"),
+    "folder src {\n  folder empty {\n  }\n  file app.ts\n}\nfile .env.example\nfile package.json\n",
+  );
+  assert.deepEqual(r.created, []);
+  assert.equal(fs.readFileSync(path.join(dir, "src/app.ts"), "utf8"), "code");
+
+  // second run does not touch the config files
+  assert.deepEqual(generate({ cwd: dir }).initialized, []);
+});
+
+test("first run on an empty folder gives an empty structure", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-lite-"));
+  const r = generate({ cwd: dir });
+  assert.equal(fs.readFileSync(path.join(dir, ".scaffoldrite/structure.sr"), "utf8"), "");
+  assert.deepEqual(r.created, []);
+});
+
+test("creates a missing .scaffoldignore next to an existing structure.sr", () => {
+  const dir = project("file a.txt\n");
+  const r = generate({ cwd: dir });
+  assert.deepEqual(r.initialized, [".scaffoldrite/.scaffoldignore"]);
+  assert.deepEqual(r.created, ["a.txt"]);
+});
+
+test("dry run on first run writes nothing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-lite-"));
+  const r = generate({ cwd: dir, dryRun: true });
+  assert.equal(r.initialized.length, 2);
+  assert.ok(!fs.existsSync(path.join(dir, ".scaffoldrite")));
 });
 
 test("parser errors carry line numbers", () => {

@@ -4,8 +4,10 @@ import { generate } from "./generate";
 const dryRun = process.argv.includes("--dry-run");
 
 try {
-  const { created, existing, ignored, conflicts } = generate({ dryRun });
+  const { initialized, created, existing, ignored, conflicts } = generate({ dryRun });
   const verb = dryRun ? "Would create" : "Created";
+
+  for (const p of initialized) console.log(`  * ${p} (${dryRun ? "would be " : ""}created on first run)`);
 
   for (const p of created) console.log(`  + ${p}`);
   for (const p of conflicts) console.warn(`  ! ${p} (exists with the wrong type, left alone)`);
