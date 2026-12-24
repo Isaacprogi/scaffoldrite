@@ -1,0 +1,47 @@
+{
+  "name": "scaffoldrite-lite",
+  "version": "0.1.0",
+  "description": "Generate your project structure from .scaffoldrite/structure.sr. Creates what is missing, never deletes.",
+  "author": "Isaac Anasonye",
+  "license": "MIT",
+  "homepage": "https://github.com/Isaacprogi/scaffoldrite#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Isaacprogi/scaffoldrite.git",
+    "directory": "packages/scaffoldrite-lite"
+  },
+  "bugs": {
+    "url": "https://github.com/Isaacprogi/scaffoldrite/issues"
+  },
+  "keywords": [
+    "scaffold",
+    "project-structure",
+    "generator",
+    "structure.sr",
+    "scaffoldrite"
+  ],
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "scaffoldrite-lite": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ignore": "^7.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^25.8.0",
+    "typescript": "^5.9.3"
+  }
+}
