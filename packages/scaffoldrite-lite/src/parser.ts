@@ -1,5 +1,13 @@
 export type FileNode = { type: "file"; name: string };
-export type FolderNode = { type: "folder"; name: string; children: Node[] };
+export type FolderNode = {
+  type: "folder";
+  name: string;
+  children: Node[];
+  /** 0-based index of the line holding this folder's closing "}" (for the root: the line after the last statement). */
+  endLine?: number;
+  /** Nesting depth of this folder's children: 0 for the root. */
+  depth?: number;
+};
 export type Node = FolderNode | FileNode;
 
 /**
@@ -14,15 +22,17 @@ export type Node = FolderNode | FileNode;
  */
 export function parseStructure(input: string): FolderNode {
   const lines = input.split(/\r?\n/);
-  const root: FolderNode = { type: "folder", name: "", children: [] };
+  const root: FolderNode = { type: "folder", name: "", children: [], depth: 0 };
   const stack: FolderNode[] = [root];
 
   let constraintsDepth = 0;
+  let lastStatementLine = -1;
 
   for (let i = 0; i < lines.length; i++) {
     const lineNumber = i + 1;
     const line = lines[i].split("//")[0].trim();
     if (!line) continue;
+    lastStatementLine = i;
 
     // Skip a constraints block entirely
     if (constraintsDepth > 0) {
@@ -41,7 +51,7 @@ export function parseStructure(input: string): FolderNode {
     if (folderMatch) {
       const name = folderMatch[1];
       assertUnique(parent, name, lineNumber);
-      const folder: FolderNode = { type: "folder", name, children: [] };
+      const folder: FolderNode = { type: "folder", name, children: [], depth: stack.length };
       parent.children.push(folder);
       stack.push(folder);
       continue;
@@ -59,7 +69,7 @@ export function parseStructure(input: string): FolderNode {
       if (stack.length === 1) {
         throw new Error(`[Line ${lineNumber}] Unexpected "}"`);
       }
-      stack.pop();
+      stack.pop()!.endLine = i;
       continue;
     }
 
@@ -68,6 +78,8 @@ export function parseStructure(input: string): FolderNode {
 
   if (constraintsDepth > 0) throw new Error("Unclosed constraints block");
   if (stack.length !== 1) throw new Error("Unclosed folder block");
+
+  root.endLine = lastStatementLine + 1;
 
   return root;
 }

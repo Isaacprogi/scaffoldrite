@@ -34,7 +34,7 @@ folder src {
 file README.md
 ```
 
-`.scaffoldrite/.scaffoldignore` uses `.gitignore` syntax. Anything it matches is skipped:
+`.scaffoldrite/.scaffoldignore` uses `.gitignore` syntax: comment lines start with `#`. Anything it matches is skipped:
 
 ```
 node_modules
@@ -75,13 +75,14 @@ Add `--dry-run` to see what would be created without writing anything.
 ```js
 const { generate } = require("scaffoldrite-lite");
 
-const { created, existing, ignored, conflicts } = generate({ cwd: process.cwd(), dryRun: false });
+const { initialized, added, created, existing, ignored, conflicts } = generate({ cwd: process.cwd(), dryRun: false });
 ```
 
 ## Rules
 
 - On first run, missing `.scaffoldrite/structure.sr` and `.scaffoldignore` are created (see above).
-- Folders and files that are missing get created. New files are empty.
+- Folders and files in `structure.sr` that are missing on disk get created. New files are empty.
+- Folders and files on disk that `structure.sr` does not list yet, and `.scaffoldignore` does not match, get added to `structure.sr`. So if you stop ignoring something, it shows up on the next run. Your comments and formatting in `structure.sr` are kept.
 - Existing files and folders are left exactly as they are.
 - Nothing is ever deleted, including files that are not in the structure.
 - If a path exists with the wrong type (a file where the structure says folder, or the other way round), it is reported as a conflict and left alone. The command exits with code 1.

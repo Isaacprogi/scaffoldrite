@@ -124,6 +124,53 @@ test("dry run on first run writes nothing", () => {
   assert.ok(!fs.existsSync(path.join(dir, ".scaffoldrite")));
 });
 
+test("un-ignoring a file adds it to structure.sr on the next run", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sr-lite-"));
+  fs.writeFileSync(path.join(dir, "package.json"), "{}");
+  fs.writeFileSync(path.join(dir, "package-lock.json"), "{}");
+  generate({ cwd: dir });
+  const sr = path.join(dir, ".scaffoldrite/structure.sr");
+  assert.doesNotMatch(fs.readFileSync(sr, "utf8"), /package-lock/);
+
+  const ignPath = path.join(dir, ".scaffoldrite/.scaffoldignore");
+  fs.writeFileSync(ignPath, fs.readFileSync(ignPath, "utf8").replace(/^package-lock\.json$/m, "# package-lock.json"));
+
+  const r = generate({ cwd: dir });
+  assert.deepEqual(r.added, ["package-lock.json"]);
+  assert.match(fs.readFileSync(sr, "utf8"), /^file package-lock\.json$/m);
+  assert.equal(fs.readFileSync(path.join(dir, "package-lock.json"), "utf8"), "{}");
+});
+
+test("files added on disk are inserted into the right folder, keeping comments and constraints", () => {
+  const dir = project(
+    "// my project\nfolder src {\n  file a.ts // main\n}\nconstraints {\n  maxFiles src 10\n}\n",
+    "",
+  );
+  fs.mkdirSync(path.join(dir, "src/lib"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src/lib/b.ts"), "");
+  fs.writeFileSync(path.join(dir, "root.txt"), "");
+
+  const r = generate({ cwd: dir });
+
+  assert.deepEqual(r.added.sort(), ["root.txt", "src/lib/"]);
+  assert.equal(
+    fs.readFileSync(path.join(dir, ".scaffoldrite/structure.sr"), "utf8"),
+    "// my project\nfolder src {\n  file a.ts // main\n  folder lib {\n    file b.ts\n  }\n}\n" +
+      "constraints {\n  maxFiles src 10\n}\nfile root.txt\n",
+  );
+  // a.ts came from structure.sr and gets created; nothing is listed twice on the next run
+  assert.deepEqual(r.created, ["src/a.ts"]);
+  assert.deepEqual(generate({ cwd: dir }).added, []);
+});
+
+test("dry run does not modify structure.sr", () => {
+  const dir = project("file a.txt\n", "");
+  fs.writeFileSync(path.join(dir, "b.txt"), "");
+  const r = generate({ cwd: dir, dryRun: true });
+  assert.deepEqual(r.added, ["b.txt"]);
+  assert.equal(fs.readFileSync(path.join(dir, ".scaffoldrite/structure.sr"), "utf8"), "file a.txt\n");
+});
+
 test("parser errors carry line numbers", () => {
   assert.throws(() => parseStructure("folder a {\n  oops\n}"), /\[Line 2\]/);
   assert.throws(() => parseStructure("folder a {\n"), /Unclosed folder/);

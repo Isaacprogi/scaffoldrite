@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import ignore from "ignore";
-import { parseStructure, FolderNode } from "./parser";
+import { parseStructure, FolderNode, Node } from "./parser";
 
 export const CONFIG_DIR = ".scaffoldrite";
 export const STRUCTURE_FILE = "structure.sr";
@@ -94,6 +94,8 @@ desktop.ini
 export type GenerateResult = {
   /** Config files created on first run (structure.sr and/or .scaffoldignore). */
   initialized: string[];
+  /** Paths found on disk that were added to structure.sr. Folders end with "/". */
+  added: string[];
   /** Paths (relative, forward slashes) that were created. Folders end with "/". */
   created: string[];
   /** Paths that already existed and were left alone. */
@@ -111,6 +113,8 @@ export type GenerateResult = {
  *
  * On first run, missing config files are created: .scaffoldignore with
  * common defaults, and structure.sr describing the project as it is now.
+ * On every run, folders and files on disk that structure.sr does not list
+ * (and .scaffoldignore does not match) are added to structure.sr.
  */
 export function generate(options: GenerateOptions = {}): GenerateResult {
   const root = path.resolve(options.cwd ?? process.cwd());
@@ -119,7 +123,7 @@ export function generate(options: GenerateOptions = {}): GenerateResult {
   const ignorePath = path.join(configDir, IGNORE_FILE);
   const dryRun = !!options.dryRun;
 
-  const result: GenerateResult = { initialized: [], created: [], existing: [], ignored: [], conflicts: [] };
+  const result: GenerateResult = { initialized: [], added: [], created: [], existing: [], ignored: [], conflicts: [] };
 
   // First run: create .scaffoldignore with sensible defaults
   let ignoreText: string;
@@ -140,7 +144,8 @@ export function generate(options: GenerateOptions = {}): GenerateResult {
   if (fs.existsSync(structurePath)) {
     structureText = fs.readFileSync(structurePath, "utf8");
   } else {
-    structureText = snapshot(root, ig);
+    structureText = serialize(readDisk(root, ig).children, 0).join("\n");
+    if (structureText) structureText += "\n";
     if (!dryRun) {
       fs.mkdirSync(configDir, { recursive: true });
       fs.writeFileSync(structurePath, structureText);
@@ -148,7 +153,15 @@ export function generate(options: GenerateOptions = {}): GenerateResult {
     result.initialized.push(`${CONFIG_DIR}/${STRUCTURE_FILE}`);
   }
 
-  const tree = parseStructure(structureText);
+  let tree = parseStructure(structureText);
+
+  // Add anything on disk that structure.sr does not list yet (and is not ignored)
+  const merged = addMissingFromDisk(structureText, tree, readDisk(root, ig));
+  if (merged.added.length) {
+    result.added = merged.added;
+    if (!dryRun) fs.writeFileSync(structurePath, merged.text);
+    tree = parseStructure(merged.text);
+  }
 
   const walk = (folder: FolderNode, relDir: string) => {
     for (const node of folder.children) {
@@ -192,11 +205,11 @@ export function generate(options: GenerateOptions = {}): GenerateResult {
   return result;
 }
 
-/** Builds structure.sr text from the folders and files currently on disk. */
-function snapshot(root: string, ig: ReturnType<typeof ignore>): string {
-  const lines: string[] = [];
+type Ignore = ReturnType<typeof ignore>;
 
-  const walk = (absDir: string, relDir: string, depth: number) => {
+/** Reads the folders and files on disk into a tree, skipping ignored paths and .scaffoldrite. */
+function readDisk(root: string, ig: Ignore): FolderNode {
+  const read = (absDir: string, relDir: string, node: FolderNode) => {
     const entries = fs
       .readdirSync(absDir, { withFileTypes: true })
       .filter((e) => e.isDirectory() || e.isFile())
@@ -210,19 +223,73 @@ function snapshot(root: string, ig: ReturnType<typeof ignore>): string {
         return a.name.localeCompare(b.name);
       });
 
-    const indent = "  ".repeat(depth);
     for (const e of entries) {
       const rel = relDir ? `${relDir}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        lines.push(`${indent}folder ${e.name} {`);
-        walk(path.join(absDir, e.name), rel, depth + 1);
-        lines.push(`${indent}}`);
+        const child: FolderNode = { type: "folder", name: e.name, children: [] };
+        read(path.join(absDir, e.name), rel, child);
+        node.children.push(child);
       } else {
-        lines.push(`${indent}file ${e.name}`);
+        node.children.push({ type: "file", name: e.name });
       }
     }
   };
 
-  if (fs.existsSync(root)) walk(root, "", 0);
-  return lines.length ? lines.join("\n") + "\n" : "";
+  const tree: FolderNode = { type: "folder", name: "", children: [] };
+  if (fs.existsSync(root)) read(root, "", tree);
+  return tree;
+}
+
+/** Turns nodes into structure.sr lines at the given nesting depth. */
+function serialize(nodes: Node[], depth: number): string[] {
+  const indent = "  ".repeat(depth);
+  const lines: string[] = [];
+  for (const n of nodes) {
+    if (n.type === "folder") {
+      lines.push(`${indent}folder ${n.name} {`, ...serialize(n.children, depth + 1), `${indent}}`);
+    } else {
+      lines.push(`${indent}file ${n.name}`);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Inserts into structure.sr every folder and file found on disk that it does
+ * not list yet. Lines are inserted just before the closing "}" of the parent
+ * folder, so comments, formatting and constraints blocks are kept.
+ * Returns the new text and the paths that were added.
+ */
+function addMissingFromDisk(text: string, tree: FolderNode, disk: FolderNode): { text: string; added: string[] } {
+  const added: string[] = [];
+  const inserts = new Map<number, string[]>();
+
+  const compare = (sr: FolderNode, fsNode: FolderNode, relDir: string) => {
+    for (const d of fsNode.children) {
+      const rel = relDir ? `${relDir}/${d.name}` : d.name;
+      const match = sr.children.find((c) => c.name === d.name);
+      if (!match) {
+        const at = sr.endLine!;
+        const list = inserts.get(at) ?? [];
+        list.push(...serialize([d], sr.depth!));
+        inserts.set(at, list);
+        added.push(d.type === "folder" ? `${rel}/` : rel);
+      } else if (match.type === "folder" && d.type === "folder") {
+        compare(match, d, rel);
+      }
+      // A type mismatch is reported as a conflict by the generate step.
+    }
+  };
+  compare(tree, disk, "");
+
+  if (!added.length) return { text, added };
+
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  for (const at of [...inserts.keys()].sort((a, b) => b - a)) {
+    lines.splice(at, 0, ...inserts.get(at)!);
+  }
+  // Keep exactly one trailing newline
+  while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
+  return { text: lines.join(eol) + eol, added };
 }
